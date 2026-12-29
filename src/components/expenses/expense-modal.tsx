@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Expense, PaymentMethod, Category, ExpenseStatus, ExpenseType } from "@/types";
 import { PAYMENT_METHODS, MONTHS, TIPO_TEXTOS, METODOS_POR_TIPO } from "@/types";
 import { useToast } from "@/hooks/use-toast";
+import { formatCurrency, formatDate } from "@/lib/utils";
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,6 +38,8 @@ export function ExpenseModal({ open, onOpenChange, expense, groupId, userId, onS
   const textos = TIPO_TEXTOS[tipo];
   const methods = METODOS_POR_TIPO[tipo].map((k) => [k, PAYMENT_METHODS[k]] as [PaymentMethod, string]);
   const [loading, setLoading] = useState(false);
+  // lançamentos já existentes iguais ao que está sendo adicionado (aguardando confirmação)
+  const [similares, setSimilares] = useState<Expense[]>([]);
   const [form, setForm] = useState({
     date: todayISO(),
     payment_month: getDefaultMonth(),
@@ -74,9 +77,7 @@ export function ExpenseModal({ open, onOpenChange, expense, groupId, userId, onS
     }
   }, [expense, open, categories]);
 
-  const handleSubmit = useCallback(async (e: { preventDefault(): void }) => {
-    e.preventDefault();
-
+  async function salvar(confirmado: boolean) {
     const amount = parseFloat(form.amount.replace(",", "."));
     if (isNaN(amount) || amount <= 0) {
       toast({ variant: "destructive", title: "Valor inválido", description: "Informe um valor maior que zero." });
@@ -89,6 +90,28 @@ export function ExpenseModal({ open, onOpenChange, expense, groupId, userId, onS
 
     setLoading(true);
     const supabase = createClient();
+
+    // Lançamento novo: avisa se o grupo já tem um com mesmo tipo, valor, categoria e data
+    if (!expense && !confirmado) {
+      const { data, error: erroBusca } = await supabase
+        .from("expenses")
+        .select("*, profiles(id, name, email, avatar_url)")
+        .eq("group_id", groupId)
+        .eq("type", tipo)
+        .eq("date", form.date)
+        .eq("category", form.category)
+        .eq("amount", amount);
+      if (erroBusca) {
+        setLoading(false);
+        toast({ variant: "destructive", title: "Erro ao verificar duplicidade", description: erroBusca.message });
+        return;
+      }
+      if (data && data.length > 0) {
+        setLoading(false);
+        setSimilares(data);
+        return;
+      }
+    }
 
     const payload = {
       date: form.date,
@@ -118,6 +141,7 @@ export function ExpenseModal({ open, onOpenChange, expense, groupId, userId, onS
     }
 
     setLoading(false);
+    setSimilares([]);
 
     if (error) {
       toast({ variant: "destructive", title: "Erro ao salvar", description: error });
@@ -132,7 +156,12 @@ export function ExpenseModal({ open, onOpenChange, expense, groupId, userId, onS
     });
     onOpenChange(false);
     onSuccess();
-  }, [form, expense, groupId, userId, tipo, onOpenChange, onSuccess, toast]);
+  }
+
+  function handleSubmit(e: { preventDefault(): void }) {
+    e.preventDefault();
+    salvar(false);
+  }
 
   const currentYear = new Date().getFullYear();
   const years = [currentYear - 1, currentYear, currentYear + 1];
@@ -276,6 +305,37 @@ export function ExpenseModal({ open, onOpenChange, expense, groupId, userId, onS
             </Button>
           </DialogFooter>
         </form>
+
+        {/* Confirmação de lançamento repetido */}
+        <Dialog open={similares.length > 0} onOpenChange={(o) => { if (!o) setSimilares([]); }}>
+          <DialogContent className="max-w-sm max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>{textos.singular === "receita" ? "Receita" : "Despesa"} parecida já lançada</DialogTitle>
+              <DialogDescription>
+                Já existe uma {textos.singular} com o mesmo valor, categoria e data. Deseja incluir mesmo assim?
+              </DialogDescription>
+            </DialogHeader>
+            <ul className="space-y-2">
+              {similares.map((item) => (
+                <li key={item.id} className="rounded-lg border border-border p-3 text-sm">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="min-w-0 break-words font-medium">{item.description}</span>
+                    <span className="font-bold">{formatCurrency(Number(item.amount))}</span>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {formatDate(item.date)} · {categories.find((c) => c.id === item.category)?.label ?? item.category} · {item.profiles?.name ?? "?"}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <DialogFooter className="gap-2">
+              <Button type="button" variant="outline" onClick={() => setSimilares([])}>Cancelar</Button>
+              <Button type="button" disabled={loading} onClick={() => salvar(true)}>
+                {loading ? "Salvando..." : "Incluir mesmo assim"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </DialogContent>
     </Dialog>
   );

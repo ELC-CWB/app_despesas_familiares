@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Expense, PaymentMethod, Category, ExpenseStatus, ExpenseType } from "@/types";
 import { PAYMENT_METHODS, MONTHS, TIPO_TEXTOS, METODOS_POR_TIPO } from "@/types";
@@ -15,7 +15,9 @@ import { Label } from "@/components/ui/label";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Loader2 } from "lucide-react";
+import { Camera, ImageUp, Loader2 } from "lucide-react";
+import { reduzirImagem } from "@/lib/imagem";
+import type { DadosComprovante } from "@/lib/comprovante";
 
 interface ExpenseModalProps {
   open: boolean;
@@ -40,6 +42,58 @@ export function ExpenseModal({ open, onOpenChange, expense, groupId, userId, onS
   const [loading, setLoading] = useState(false);
   // lançamentos já existentes iguais ao que está sendo adicionado (aguardando confirmação)
   const [similares, setSimilares] = useState<Expense[]>([]);
+  const [lendo, setLendo] = useState(false);
+  const leitura = useRef(0); // descarta a resposta se o formulário fechar durante a leitura
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const arquivoRef = useRef<HTMLInputElement>(null);
+
+  function fechar(aberto: boolean) {
+    if (!aberto) { leitura.current++; setLendo(false); }
+    onOpenChange(aberto);
+  }
+
+  async function lerArquivo(input: HTMLInputElement) {
+    const arquivo = input.files?.[0];
+    input.value = ""; // permite escolher o mesmo arquivo de novo
+    if (!arquivo) return;
+    const atual = ++leitura.current;
+    setLendo(true);
+    try {
+      const imagem = await reduzirImagem(arquivo);
+      const resposta = await fetch("/api/comprovante", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imagem, tipo }),
+      });
+      const dados = await resposta.json();
+      if (!resposta.ok) throw new Error(dados.error);
+      if (atual !== leitura.current) return;
+      const { amount, date, description, payment_method, category } = dados as DadosComprovante;
+      // o que não foi identificado continua como estava
+      setForm((f) => ({
+        ...f,
+        ...(amount !== null && { amount: String(amount) }),
+        ...(date && {
+          date,
+          payment_month: Number(date.slice(5, 7)) as typeof f.payment_month,
+          payment_year: Number(date.slice(0, 4)),
+        }),
+        ...(description && { description }),
+        ...(payment_method && { payment_method }),
+        ...(category && { category }),
+        status: "pago",
+      }));
+      toast({ title: "Comprovante lido", description: "Confira os dados antes de adicionar." });
+    } catch (e) {
+      if (atual !== leitura.current) return;
+      toast({
+        variant: "destructive",
+        title: "Erro ao ler comprovante",
+        description: e instanceof Error ? e.message : undefined,
+      });
+    }
+    setLendo(false);
+  }
   const [form, setForm] = useState({
     date: todayISO(),
     payment_month: getDefaultMonth(),
@@ -167,7 +221,7 @@ export function ExpenseModal({ open, onOpenChange, expense, groupId, userId, onS
   const years = [currentYear - 1, currentYear, currentYear + 1];
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={fechar}>
       <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle style={{ fontFamily: "Sora, sans-serif" }}>
@@ -176,6 +230,33 @@ export function ExpenseModal({ open, onOpenChange, expense, groupId, userId, onS
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-3">
+          {!expense && (
+            <div className="space-y-1.5 rounded-lg border border-dashed border-border p-3">
+              <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => lerArquivo(e.target)} />
+              <input ref={arquivoRef} type="file" accept="image/*" hidden onChange={(e) => lerArquivo(e.target)} />
+              {lendo ? (
+                <p className="flex items-center justify-center gap-2 py-2 text-sm text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Lendo comprovante...
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <Button type="button" variant="outline" className="gap-2" onClick={() => cameraRef.current?.click()}>
+                    <Camera className="h-4 w-4" />
+                    Tirar foto
+                  </Button>
+                  <Button type="button" variant="outline" className="gap-2" onClick={() => arquivoRef.current?.click()}>
+                    <ImageUp className="h-4 w-4" />
+                    Escolher imagem
+                  </Button>
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Preenche os campos a partir do comprovante. A imagem é enviada à Anthropic para leitura.
+              </p>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="exp-date">{tipo === "receita" ? "Data da receita" : "Data da despesa"}</Label>
@@ -298,8 +379,8 @@ export function ExpenseModal({ open, onOpenChange, expense, groupId, userId, onS
           </div>
 
           <DialogFooter className="pt-2 gap-2">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-            <Button type="submit" disabled={loading}>
+            <Button type="button" variant="outline" onClick={() => fechar(false)}>Cancelar</Button>
+            <Button type="submit" disabled={loading || lendo}>
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {loading ? "Salvando..." : expense ? "Atualizar" : "Adicionar"}
             </Button>

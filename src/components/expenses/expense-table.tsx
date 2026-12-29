@@ -14,6 +14,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from "@/components/ui/dialog";
 import { ExpenseModal } from "./expense-modal";
+import { ExpenseDetails } from "./expense-details";
 
 const USER_COLORS = ["#10b981", "#3b82f6", "#8b5cf6", "#f59e0b", "#ef4444", "#06b6d4"];
 
@@ -43,6 +44,7 @@ export function ExpenseTable({ expenses, currentUserId, groupId, onRefresh, cate
   const [editExpense, setEditExpense] = useState<Expense | null>(null);
   const [deleteExpense, setDeleteExpense] = useState<Expense | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [viewExpense, setViewExpense] = useState<Expense | null>(null);
 
   const userColorMap = new Map<string, string>();
   expenses.forEach((e) => {
@@ -93,7 +95,7 @@ export function ExpenseTable({ expenses, currentUserId, groupId, onRefresh, cate
     return (
       <button
         type="button"
-        onClick={() => toggleStatus(expense)}
+        onClick={(e) => { e.stopPropagation(); toggleStatus(expense); }}
         title={previsto ? `Clique para marcar como ${textos.status.pago.toLowerCase()}` : "Clique para marcar como previsto"}
         className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium cursor-pointer hover:opacity-80 ${cls}`}
       >
@@ -139,7 +141,8 @@ export function ExpenseTable({ expenses, currentUserId, groupId, onRefresh, cate
               return (
                 <tr
                   key={expense.id}
-                  className="border-b border-border/50 hover:bg-secondary/40 transition-colors"
+                  onClick={() => setViewExpense(expense)}
+                  className="border-b border-border/50 hover:bg-secondary/40 transition-colors cursor-pointer"
                 >
                   <td className="py-3 px-2">
                     <div className="flex items-center gap-2">
@@ -153,7 +156,9 @@ export function ExpenseTable({ expenses, currentUserId, groupId, onRefresh, cate
                   </td>
                   <td className="py-3 px-2 text-sm text-muted-foreground">{formatDate(expense.date)}</td>
                   <td className="py-3 px-2">
-                    <span className="text-sm font-medium">{expense.description}</span>
+                    <button type="button" className="text-sm font-medium text-left cursor-pointer hover:underline">
+                      {expense.description}
+                    </button>
                   </td>
                   <td className="py-3 px-2">
                     <Badge
@@ -182,7 +187,7 @@ export function ExpenseTable({ expenses, currentUserId, groupId, onRefresh, cate
                           variant="ghost"
                           size="icon"
                           className="h-7 w-7 text-muted-foreground hover:text-primary"
-                          onClick={() => setEditExpense(expense)}
+                          onClick={(e) => { e.stopPropagation(); setEditExpense(expense); }}
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </Button>
@@ -190,7 +195,7 @@ export function ExpenseTable({ expenses, currentUserId, groupId, onRefresh, cate
                           variant="ghost"
                           size="icon"
                           className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                          onClick={() => setDeleteExpense(expense)}
+                          onClick={(e) => { e.stopPropagation(); setDeleteExpense(expense); }}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -215,7 +220,8 @@ export function ExpenseTable({ expenses, currentUserId, groupId, onRefresh, cate
           return (
             <div
               key={expense.id}
-              className="border border-border rounded-xl p-3 bg-card"
+              onClick={() => setViewExpense(expense)}
+              className="border border-border rounded-xl p-3 bg-card cursor-pointer active:bg-secondary/40"
             >
               <div className="flex items-start justify-between gap-2 mb-2">
                 <div className="flex items-center gap-2 flex-1 min-w-0">
@@ -225,7 +231,7 @@ export function ExpenseTable({ expenses, currentUserId, groupId, onRefresh, cate
                     </AvatarFallback>
                   </Avatar>
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold truncate">{expense.description}</p>
+                    <button type="button" className="block max-w-full text-sm font-semibold truncate text-left">{expense.description}</button>
                     <p className="text-xs text-muted-foreground truncate">{name.split(" ")[0]} · {expense.date.slice(8, 10)}/{expense.date.slice(5, 7)} · {PAYMENT_SHORT[expense.payment_method] ?? expense.payment_method}</p>
                   </div>
                 </div>
@@ -247,10 +253,10 @@ export function ExpenseTable({ expenses, currentUserId, groupId, onRefresh, cate
                 </div>
                 {isOwn && (
                   <div className="flex gap-1">
-                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditExpense(expense)}>
+                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={(e) => { e.stopPropagation(); setEditExpense(expense); }}>
                       <Pencil className="h-3.5 w-3.5" />
                     </Button>
-                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive/70" onClick={() => setDeleteExpense(expense)}>
+                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive/70" onClick={(e) => { e.stopPropagation(); setDeleteExpense(expense); }}>
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </div>
@@ -260,6 +266,17 @@ export function ExpenseTable({ expenses, currentUserId, groupId, onRefresh, cate
           );
         })}
       </div>
+
+      {/* Detalhes */}
+      <ExpenseDetails
+        expense={viewExpense}
+        category={viewExpense ? getCat(viewExpense.category, categories) : null}
+        tipo={tipo}
+        canEdit={viewExpense?.user_id === currentUserId}
+        onClose={() => setViewExpense(null)}
+        onEdit={(e) => { setViewExpense(null); setEditExpense(e); }}
+        onDelete={(e) => { setViewExpense(null); setDeleteExpense(e); }}
+      />
 
       {/* Edit modal */}
       {editExpense && (
